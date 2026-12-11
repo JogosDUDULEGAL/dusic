@@ -1,0 +1,10 @@
+services:
+  - type: web
+    name: tier-up-dudu
+    runtime: go
+    plan: free
+    rootDir: .
+    buildCommand: go build -o app .
+    startCommand: ./app
+    healthCheckPath: /healthz
+    autoDeploy: false
