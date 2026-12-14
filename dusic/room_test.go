@@ -6,6 +6,10 @@ var testSongs = []Song{
 	{ID: "a", Title: "Primeira", Artists: []string{"Artista A"}, Year: 1980},
 	{ID: "b", Title: "Segunda", Artists: []string{"Artista B"}, Year: 2000},
 	{ID: "c", Title: "Terceira", Artists: []string{"Artista C"}, Year: 2020},
+	{ID: "d", Title: "Quarta", Artists: []string{"Artista D"}, Year: 1990},
+	{ID: "e", Title: "Quinta", Artists: []string{"Artista E"}, Year: 2005},
+	{ID: "f", Title: "Sexta", Artists: []string{"Artista F"}, Year: 2010},
+	{ID: "g", Title: "Sétima", Artists: []string{"Artista G"}, Year: 2015},
 }
 
 func configuredRoom(t *testing.T) *Room {
@@ -53,7 +57,7 @@ func TestProfileRequiresUniqueColor(t *testing.T) {
 	}
 }
 
-func TestThreeRoundFlowAndRanking(t *testing.T) {
+func TestSevenRoundFlowAndRanking(t *testing.T) {
 	r := configuredRoom(t)
 	if !r.Start("p1") {
 		t.Fatal("anfitrião deveria iniciar")
@@ -62,7 +66,7 @@ func TestThreeRoundFlowAndRanking(t *testing.T) {
 		t.Fatalf("fase após prontidão = %s", r.Phase)
 	}
 
-	guesses := [][2]int{{1980, 1979}, {1998, 2000}, {2010, 2020}}
+	guesses := [][2]int{{1980, 1979}, {1998, 2000}, {2010, 2020}, {1989, 1990}, {2005, 2004}, {2008, 2010}, {2015, 2012}}
 	for round, pair := range guesses {
 		if !r.AdvanceSong("p1") || !r.AdvanceSong("p2") || r.Phase != PhaseGuess {
 			t.Fatalf("rodada %d não entrou em palpites", round+1)
@@ -79,8 +83,22 @@ func TestThreeRoundFlowAndRanking(t *testing.T) {
 	}
 	view := r.ViewForPlayer("p1")
 	ranking := view["ranking"].([]map[string]any)
-	if ranking[0]["nickname"] != "Bia" || ranking[0]["score"] != 290 {
+	if ranking[0]["nickname"] != "Bia" || ranking[0]["score"] != 650 {
 		t.Fatalf("ranking inesperado: %#v", ranking)
+	}
+}
+
+func TestNewGameDrawsSevenUniqueSongs(t *testing.T) {
+	r := NewRoom("TEST")
+	if len(r.SongDeck) != GameRounds {
+		t.Fatalf("baralho com %d músicas, esperado %d", len(r.SongDeck), GameRounds)
+	}
+	seen := map[string]bool{}
+	for _, song := range r.SongDeck {
+		if seen[song.ID] {
+			t.Fatalf("música repetida na mesma partida: %s", song.ID)
+		}
+		seen[song.ID] = true
 	}
 }
 

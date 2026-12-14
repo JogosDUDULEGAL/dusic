@@ -13,6 +13,7 @@ import (
 type Phase string
 
 const (
+	GameRounds              = 7
 	PhaseLobby        Phase = "lobby"
 	PhaseInstructions Phase = "instructions"
 	PhaseSong         Phase = "song"
@@ -73,27 +74,62 @@ type Room struct {
 //go:embed songs.json
 var songsJSON []byte
 
-var songPool = loadSongs()
+var (
+	songPool                 = loadSongs()
+	songMinYear, songMaxYear = yearBounds(songPool)
+)
 
 func loadSongs() []Song {
 	var songs []Song
 	if err := json.Unmarshal(songsJSON, &songs); err != nil {
 		panic("dusic: base de músicas inválida: " + err.Error())
 	}
-	if len(songs) < 3 {
-		panic("dusic: base de músicas precisa ter ao menos 3 faixas")
+	if len(songs) < GameRounds {
+		panic("dusic: base de músicas precisa ter ao menos 7 faixas")
 	}
 	return songs
 }
 
+func yearBounds(songs []Song) (int, int) {
+	minYear, maxYear := songs[0].Year, songs[0].Year
+	for _, song := range songs[1:] {
+		if song.Year < minYear {
+			minYear = song.Year
+		}
+		if song.Year > maxYear {
+			maxYear = song.Year
+		}
+	}
+	return minYear, maxYear
+}
+
+func shuffledSongDeck(size int) []Song {
+	unique := make([]Song, 0, len(songPool))
+	seen := make(map[string]bool, len(songPool))
+	for _, song := range songPool {
+		key := song.ID
+		if key == "" {
+			key = strings.ToLower(song.Title + "\x00" + strings.Join(song.Artists, "\x00"))
+		}
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
+		unique = append(unique, song)
+	}
+	if len(unique) < size {
+		panic("dusic: músicas únicas insuficientes para a partida")
+	}
+	rand.Shuffle(len(unique), func(i, j int) { unique[i], unique[j] = unique[j], unique[i] })
+	return append([]Song(nil), unique[:size]...)
+}
+
 func NewRoom(code string) *Room {
-	deck := append([]Song(nil), songPool...)
-	rand.Shuffle(len(deck), func(i, j int) { deck[i], deck[j] = deck[j], deck[i] })
 	return &Room{
 		Code:     code,
 		Players:  map[string]*Player{},
 		Phase:    PhaseLobby,
-		SongDeck: deck[:3],
+		SongDeck: shuffledSongDeck(GameRounds),
 	}
 }
 
@@ -290,7 +326,7 @@ func (r *Room) SubmitGuess(playerID string, year int) bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	p := r.Players[playerID]
-	if p == nil || r.Phase != PhaseGuess || year < 1900 || year > 2100 {
+	if p == nil || r.Phase != PhaseGuess || year < songMinYear || year > songMaxYear {
 		return false
 	}
 	p.Guess = &year
@@ -337,7 +373,7 @@ func (r *Room) AdvanceReveal(playerID string) bool {
 	}
 	p.Advanced = true
 	if r.allPlayersLocked(func(q *Player) bool { return q.Advanced }) {
-		if r.Round >= 3 {
+		if r.Round >= GameRounds {
 			r.Phase = PhaseFinal
 			return true
 		}
@@ -353,9 +389,7 @@ func (r *Room) ReturnToLobby(playerID string) bool {
 	if p == nil || !p.Host || r.Phase != PhaseFinal {
 		return false
 	}
-	deck := append([]Song(nil), songPool...)
-	rand.Shuffle(len(deck), func(i, j int) { deck[i], deck[j] = deck[j], deck[i] })
-	r.SongDeck = deck[:3]
+	r.SongDeck = shuffledSongDeck(GameRounds)
 	r.Phase = PhaseLobby
 	r.Round = 0
 	r.Current = Song{}
@@ -480,7 +514,8 @@ func (r *Room) ViewForPlayer(playerID string) map[string]any {
 		"revision": r.Revision, "players": players, "myID": playerID,
 		"host": p.Host, "canStart": r.canStartLocked(playerID),
 		"pinColors": PinColors, "myAdvanced": p.Advanced, "myReady": p.Ready,
-		"myGuess": p.Guess,
+		"myGuess": p.Guess, "totalRounds": GameRounds,
+		"minYear": songMinYear, "maxYear": songMaxYear,
 	}
 	if r.Phase == PhaseSong || r.Phase == PhaseGuess || r.Phase == PhaseReveal {
 		view["song"] = map[string]any{"id": r.Current.ID, "title": r.Current.Title, "artists": r.Current.Artists}
