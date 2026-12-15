@@ -14,6 +14,7 @@ type Phase string
 
 const (
 	GameRounds              = 7
+	MaxPlayers              = 39
 	PhaseLobby        Phase = "lobby"
 	PhaseInstructions Phase = "instructions"
 	PhaseSong         Phase = "song"
@@ -143,6 +144,9 @@ func (r *Room) AddPlayer(id, nickname string, host bool) (*Player, string) {
 	if r.Phase != PhaseLobby {
 		return nil, "partida_em_andamento"
 	}
+	if len(r.Order) >= MaxPlayers {
+		return nil, "sala_cheia"
+	}
 	nickname = strings.TrimSpace(nickname)
 	if nickname == "" || len([]rune(nickname)) > 20 {
 		return nil, "nome_invalido"
@@ -195,14 +199,14 @@ func (r *Room) SetProfile(playerID, nickname, color string) string {
 		return "jogador_nao_encontrado"
 	}
 	nickname = strings.TrimSpace(nickname)
-	color = strings.ToLower(strings.TrimSpace(color))
+	color, validColor := normalizePinColor(color, len(r.Order))
 	if nickname == "" || len([]rune(nickname)) > 20 {
 		return "nome_invalido"
 	}
 	if r.nicknameUsedLocked(nickname, playerID) {
 		return "nome_duplicado"
 	}
-	if !validPinColor(color) {
+	if !validColor {
 		return "cor_invalida"
 	}
 	for id, other := range r.Players {
@@ -222,6 +226,45 @@ func validPinColor(color string) bool {
 		}
 	}
 	return false
+}
+
+func requiredPinColors(playerCount int) int {
+	required := (playerCount-1)/10 + 1
+	if required < 1 {
+		return 1
+	}
+	if required > 4 {
+		return 4
+	}
+	return required
+}
+
+func normalizePinColor(color string, playerCount int) (string, bool) {
+	parts := strings.Split(strings.ToLower(color), ",")
+	if len(parts) != requiredPinColors(playerCount) {
+		return "", false
+	}
+	indices := make([]int, 0, len(parts))
+	seen := map[string]bool{}
+	for _, part := range parts {
+		part = strings.TrimSpace(part)
+		if seen[part] || !validPinColor(part) {
+			return "", false
+		}
+		seen[part] = true
+		for i, allowed := range PinColors {
+			if part == allowed {
+				indices = append(indices, i)
+				break
+			}
+		}
+	}
+	sort.Ints(indices)
+	canonical := make([]string, len(indices))
+	for i, index := range indices {
+		canonical[i] = PinColors[index]
+	}
+	return strings.Join(canonical, ","), true
 }
 
 var PinColors = []string{"#4f8cff", "#7c5cff", "#2dd4bf", "#22c55e", "#facc15", "#fb923c", "#fb7185", "#e879f9", "#f8fafc", "#94a3b8"}
@@ -252,11 +295,17 @@ func (r *Room) canStartLocked(playerID string) bool {
 	if p == nil || !p.Host || r.Phase != PhaseLobby || len(r.Order) < 2 {
 		return false
 	}
+	used := map[string]bool{}
 	for _, id := range r.Order {
 		q := r.Players[id]
-		if q == nil || q.PinColor == "" {
+		if q == nil {
 			return false
 		}
+		canonical, valid := normalizePinColor(q.PinColor, len(r.Order))
+		if !valid || used[canonical] {
+			return false
+		}
+		used[canonical] = true
 	}
 	return true
 }
@@ -516,6 +565,7 @@ func (r *Room) ViewForPlayer(playerID string) map[string]any {
 		"pinColors": PinColors, "myAdvanced": p.Advanced, "myReady": p.Ready,
 		"myGuess": p.Guess, "totalRounds": GameRounds,
 		"minYear": songMinYear, "maxYear": songMaxYear,
+		"pinColorCount": requiredPinColors(len(r.Order)), "maxPlayers": MaxPlayers,
 	}
 	if r.Phase == PhaseSong || r.Phase == PhaseGuess || r.Phase == PhaseReveal {
 		view["song"] = map[string]any{"id": r.Current.ID, "title": r.Current.Title, "artists": r.Current.Artists}

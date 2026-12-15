@@ -1,6 +1,10 @@
 package dusic
 
-import "testing"
+import (
+	"fmt"
+	"strings"
+	"testing"
+)
 
 var testSongs = []Song{
 	{ID: "a", Title: "Primeira", Artists: []string{"Artista A"}, Year: 1980},
@@ -54,6 +58,41 @@ func TestProfileRequiresUniqueColor(t *testing.T) {
 	}
 	if r.CanStart("p1") {
 		t.Fatal("não deve iniciar enquanto todos não escolherem uma cor")
+	}
+}
+
+func TestPinColorCombinationsScaleWithRoomSize(t *testing.T) {
+	r := NewRoom("TEST")
+	for i := 1; i <= 11; i++ {
+		id := fmt.Sprintf("p%d", i)
+		if _, reason := r.AddPlayer(id, fmt.Sprintf("Pessoa %d", i), i == 1); reason != "" {
+			t.Fatalf("jogador %d: %s", i, reason)
+		}
+	}
+	if got := r.SetProfile("p1", "Pessoa 1", PinColors[0]); got != "cor_invalida" {
+		t.Fatalf("uma cor para 11 jogadores = %q", got)
+	}
+	first := PinColors[0] + "," + PinColors[1]
+	if got := r.SetProfile("p1", "Pessoa 1", first); got != "" {
+		t.Fatalf("combinação válida: %s", got)
+	}
+	if got := r.SetProfile("p2", "Pessoa 2", PinColors[1]+","+PinColors[0]); got != "cor_em_uso" {
+		t.Fatalf("combinação invertida deveria estar ocupada: %q", got)
+	}
+}
+
+func TestRoomAllowsAtMostThirtyNinePlayers(t *testing.T) {
+	r := NewRoom("TEST")
+	for i := 1; i <= MaxPlayers; i++ {
+		if _, reason := r.AddPlayer(fmt.Sprintf("p%d", i), fmt.Sprintf("Pessoa %d", i), i == 1); reason != "" {
+			t.Fatalf("jogador %d: %s", i, reason)
+		}
+	}
+	if _, reason := r.AddPlayer("p40", "Pessoa 40", false); reason != "sala_cheia" {
+		t.Fatalf("quadragésimo jogador = %q", reason)
+	}
+	if _, valid := normalizePinColor(strings.Join(PinColors[:4], ","), MaxPlayers); !valid {
+		t.Fatal("39 jogadores deveriam usar quatro cores")
 	}
 }
 
